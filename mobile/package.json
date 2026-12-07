@@ -16,6 +16,7 @@
     "react-native-web": "^0.21.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/react": "~19.2.2",
     "typescript": "~6.0.3"
   },
@@ -24,7 +25,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test:unit": "jest tests/unit --runInBand"
+    "test:unit": "jest tests/unit --runInBand",
+    "test:e2e": "playwright test"
   },
   "private": true
 }
