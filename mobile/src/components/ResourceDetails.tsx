@@ -105,7 +105,7 @@ export default function ResourceDetails(props: ResourceDetailsProps) {
       </Text>
 
       <Text style={styles.label}>Збережена примітка:</Text>
-      <Text style={styles.saved}>
+      <Text testID="saved-note" style={styles.saved}>   
         {props.savedNote === '' ? 'Ще немає примітки' : props.savedNote}
       </Text>
     </ScrollView>

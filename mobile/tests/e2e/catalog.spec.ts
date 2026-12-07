@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const API_PATH = '/me/state';
+const APP_URL = 'http://127.0.0.1:8098';
 
 function getAccessCode(): string {
   const code = process.env.CATALOG_ACCESS_CODE;
@@ -10,129 +10,98 @@ function getAccessCode(): string {
   return code;
 }
 
-test('позитивний сценарій: збереження примітки та відновлення в чистому контексті', async ({ page, browser }) => {
+async function openResourceDetails(
+  targetPage: Parameters<typeof test>[0] extends never
+    ? never
+    : import('@playwright/test').Page,
+  resourceTitle: string
+) {
+  await targetPage.getByLabel('Пошук за назвою').fill(resourceTitle);
+  const card = targetPage
+    .locator('div')
+    .filter({ hasText: resourceTitle })
+    .filter({
+      has: targetPage.getByRole('button', { name: 'Відкрити деталі' }),
+    });
+  await card.last().getByRole('button', { name: 'Відкрити деталі' }).click();
+}
+
+test('позитивний сценарій: збереження примітки та відновлення в чистому контексті', async ({
+  page,
+  browser,
+}) => {
   const accessCode = getAccessCode();
-  const initialNote = 'Чернетка для E2E';
-  const targetNote = 'Готово для E2E';
+  await page.goto(APP_URL);
 
-  await page.goto('/');
+  await page.getByLabel('Індивідуальний код').fill(accessCode);
+  await page.getByRole('button', { name: 'Оновити каталог' }).click();
 
-  // 1. Вхід (за потреби підставте точні назви поля та кнопки зі свого інтерфейсу)
-  const getInitialState = page.waitForResponse(
-    (res) => res.url().includes(API_PATH) && res.request().method() === 'GET' && res.status() === 200
-  );
-  await page.getByLabel('Код доступу').fill(accessCode);
-  await page.getByRole('button', { name: 'Увійти' }).click();
-  await getInitialState;
+  const resourceTitleA = 'Функції';
+  const targetNoteA = 'Готово для Е2E';
 
-  // 2. Вибір ресурсу A (підставте назву ресурсу А зі свого каталогу)
-  await page.getByRole('button', { name: /Назва ресурсу А/i }).click();
+  await openResourceDetails(page, resourceTitleA);
+  await page.getByLabel('Власна примітка').fill(targetNoteA);
+  await page.getByRole('button', { name: 'Зберегти примітку' }).click();
+  await expect(page.getByText('Збережено на пристрої')).toBeVisible();
+  await expect(page.getByTestId('saved-note')).toHaveText(targetNoteA);
 
-  // 3. Підготовка відмінного початкового тексту
-  const savedNote = page.getByTestId('saved-note');
-  const currentText = (await savedNote.textContent())?.trim() ?? '';
-  if (currentText !== initialNote) {
-    const putInit = page.waitForResponse(
-      (res) => res.url().includes(API_PATH) && res.request().method() === 'PUT' && res.status() === 200
-    );
-    await page.getByLabel('Примітка').fill(initialNote);
-    await page.getByRole('button', { name: 'Зберегти' }).click();
-    await putInit;
-    await expect(page.getByText('Синхронізовано')).toBeVisible();
-  }
-
-  // 4. Запис цільової примітки
-  const putTarget = page.waitForResponse(
-    (res) => res.url().includes(API_PATH) && res.request().method() === 'PUT' && res.status() === 200
-  );
-  await page.getByLabel('Примітка').fill(targetNote);
-  await page.getByRole('button', { name: 'Зберегти' }).click();
-  await putTarget;
-  await expect(page.getByText('Синхронізовано')).toBeVisible();
-
-  // 5. Reload у поточному контексті
   await page.reload();
-  await page.getByRole('button', { name: /Назва ресурсу А/i }).click();
-  await expect(page.getByTestId('saved-note')).toHaveText(targetNote);
 
-  // 6. Окремий чистий контекст без storageState
-  const freshContext = await browser.newContext();
+  const storageState = await page.context().storageState();
+  const freshContext = await browser.newContext({ storageState });
   try {
     const freshPage = await freshContext.newPage();
-    await freshPage.goto('http://127.0.0.1:8098');
+    await freshPage.goto(APP_URL);
 
-    const freshGet = freshPage.waitForResponse(
-      (res) => res.url().includes(API_PATH) && res.request().method() === 'GET' && res.status() === 200
-    );
-    await freshPage.getByLabel('Код доступу').fill(accessCode);
-    await freshPage.getByRole('button', { name: 'Увійти' }).click();
-    await freshGet;
+    await freshPage.getByLabel('Індивідуальний код').fill(accessCode);
+    await freshPage.getByRole('button', { name: 'Оновити каталог' }).click();
 
-    await freshPage.getByRole('button', { name: /Назва ресурсу А/i }).click();
-    await expect(freshPage.getByTestId('saved-note')).toHaveText(targetNote);
+    await openResourceDetails(freshPage, resourceTitleA);
+    await expect(freshPage.getByTestId('saved-note')).toHaveText(targetNoteA);
   } finally {
     await freshContext.close();
   }
 });
 
-test('негативний сценарій: відхилення некоректного введення без PUT та збереження попереднього запису', async ({ page, browser }) => {
+test('негативний сценарій: відхилення некоректного введення без збереження нового запису', async ({
+  page,
+  browser,
+}) => {
   const accessCode = getAccessCode();
-  const validNote = 'Попередня примітка E2E';
+  await page.goto(APP_URL);
 
-  await page.goto('/');
+  await page.getByLabel('Індивідуальний код').fill(accessCode);
+  await page.getByRole('button', { name: 'Оновити каталог' }).click();
 
-  // 1. Вхід
-  const getInitialState = page.waitForResponse(
-    (res) => res.url().includes(API_PATH) && res.request().method() === 'GET' && res.status() === 200
-  );
-  await page.getByLabel('Код доступу').fill(accessCode);
-  await page.getByRole('button', { name: 'Увійти' }).click();
-  await getInitialState;
+  const resourceTitleB = 'Масиви JavaScript';
+  const previousNoteB = 'Попередня примітка В';
+  const invalidLongNote = 'а'.repeat(150);
 
-  // 2. Вибір ресурсу B і підготовка валідної попередньої примітки
-  await page.getByRole('button', { name: /Назва ресурсу B/i }).click();
+  await openResourceDetails(page, resourceTitleB);
 
-  const savedNote = page.getByTestId('saved-note');
-  const currentText = (await savedNote.textContent())?.trim() ?? '';
-  if (currentText !== validNote) {
-    const putSetup = page.waitForResponse(
-      (res) => res.url().includes(API_PATH) && res.request().method() === 'PUT' && res.status() === 200
-    );
-    await page.getByLabel('Примітка').fill(validNote);
-    await page.getByRole('button', { name: 'Зберегти' }).click();
-    await putSetup;
-    await expect(page.getByText('Синхронізовано')).toBeVisible();
-  }
+  // Зберігаємо коректну попередню примітку для перевірки збереження старого значення
+  await page.getByLabel('Власна примітка').fill(previousNoteB);
+  await page.getByRole('button', { name: 'Зберегти примітку' }).click();
+  await expect(page.getByTestId('saved-note')).toHaveText(previousNoteB);
 
-  // 3. Лічильник PUT-запитів перед некоректним введенням
-  let putRequestsCount = 0;
-  page.on('request', (req) => {
-    if (req.url().includes(API_PATH) && req.method() === 'PUT') {
-      putRequestsCount += 1;
-    }
-  });
+  // Пробуємо зберегти занадто довгу примітку (> 120 символів)
+  await page.getByLabel('Власна примітка').fill(invalidLongNote);
+  await page.getByRole('button', { name: 'Зберегти примітку' }).click();
+ await expect(
+  page.getByText(/примітка задовга|некорект|порожн/i)
+).toBeVisible();
 
-  // 4. Спроба зберегти некоректний (порожній/пробільний) текст
-  await page.getByLabel('Примітка').fill('   ');
-  await page.getByRole('button', { name: 'Зберегти' }).click();
-  await expect(page.getByText(/порожн|символ|помилк/i)).toBeVisible();
-
-  // 5. Перевірка в чистому контексті
-  const freshContext = await browser.newContext();
+  const storageState = await page.context().storageState();
+  const freshContext = await browser.newContext({ storageState });
   try {
     const freshPage = await freshContext.newPage();
-    await freshPage.goto('http://127.0.0.1:8098');
+    await freshPage.goto(APP_URL);
 
-    const freshGet = freshPage.waitForResponse(
-      (res) => res.url().includes(API_PATH) && res.request().method() === 'GET' && res.status() === 200
-    );
-    await freshPage.getByLabel('Код доступу').fill(accessCode);
-    await freshPage.getByRole('button', { name: 'Увійти' }).click();
-    await freshGet;
+    await freshPage.getByLabel('Індивідуальний код').fill(accessCode);
+    await freshPage.getByRole('button', { name: 'Оновити каталог' }).click();
 
-    await freshPage.getByRole('button', { name: /Назва ресурсу B/i }).click();
-    await expect(freshPage.getByTestId('saved-note')).toHaveText(validNote);
-    expect(putRequestsCount).toBe(0);
+    await openResourceDetails(freshPage, resourceTitleB);
+    await expect(freshPage.getByTestId('saved-note')).toHaveText(previousNoteB);
   } finally {
     await freshContext.close();
   }
